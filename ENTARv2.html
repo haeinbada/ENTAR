@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ENTAR - 곤충 사육 시뮬레이터 (v8)</title>
+<style>
+/* (v7 스타일 대부분 유지) */
+:root{--bg:#f8f9fa;--card:#fff;--accent:#4a90e2;--warn:#f0ad4e;--danger:#cf3a3a;--success:#5cb85c;--muted:#777;--border-color: #e9ecef;}
+*{box-sizing:border-box;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans KR',sans-serif}
+body{margin:0;background:var(--bg);color:#212529;display:flex;align-items:flex-start;justify-content:center;padding:18px 12px 40px}
+.app{width:100%;max-width:420px}
+header{padding:18px 12px;border-radius:12px 12px 6px 6px;background:linear-gradient(180deg,#fff,#e9f5ff);box-shadow:0 8px 18px rgba(20,30,60,0.08);margin-bottom:12px;border-bottom:1px solid var(--border-color);}
+header h1{margin:0;font-size:18px;color:var(--accent); font-weight: 700;}
+.card{background:var(--card);padding:14px;border-radius:12px;margin-bottom:12px;border:1px solid var(--border-color);box-shadow:0 4px 12px rgba(20,30,60,0.05);opacity:0;transition:opacity 0.4s;}
+.card.visible{opacity:1}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.hidden{display:none}
+.label{font-size:14px; font-weight: 600; color:#333; margin-bottom: 5px;}
+.muted{color:var(--muted);font-size:13px}
+button.appbtn{flex:1; padding:12px; border-radius:8px; border:0; background:var(--accent); color:#fff; font-weight:600; display: flex; align-items: center; justify-content: center; gap: 8px; transition: background-color 0.2s;}
+.smallbtn{padding:8px; border-radius:8px; border:1px solid #ddd; background:#fff; color:#333; font-size:13px; transition: background-color 0.2s;}
+.insect-menu {display: flex; flex-direction: column; gap: 10px;}
+.insect-menu button {width: 100%; padding: 15px; font-size: 16px; font-weight: 700; border: none; border-radius: 8px; cursor: pointer; text-align: left; display: flex; justify-content: space-between; align-items: center;}
+.insect-menu button.locked {background-color: #e2e8f0; color: var(--muted); cursor: not-allowed;}
+.lock-icon {font-size: 18px; color: #a0aec0;}
+.unlocked {background-color: var(--success); color: white;}
+.progress-bar{height:12px; background:#eee; border-radius:6px; overflow:hidden; margin-top:4px}
+.progress{height:100%; transition:width 0.5s; border-radius:6px}
+.health{background:var(--warn)}
+.affinity{background:var(--success)}
+.satiety{background:var(--accent)}
+.sim-stage{width:100%; height:120px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-size:26px; font-weight: 700; background:linear-gradient(180deg, #f1f3f5, #e9ecef); color: var(--accent); margin-bottom:10px; border:1px solid #dee2e6; transition: background 0.5s, color 0.5s, filter 0.5s;}
+.sim-stage.is-dead {background: linear-gradient(180deg, #6c757d, #495057); color: #adb5bd; filter: grayscale(80%);}
+.ar-container{height:220px; background: #eef2f5; border-radius:12px; display:flex; align-items:center; justify-content:center; color:#fff; position:relative; border:2px dashed var(--muted); overflow: hidden;}
+.ar-model{width:140px; height:140px; border-radius:10px; background:var(--accent); border:5px solid rgba(255,255,255,0.8); box-shadow: 0 5px 15px rgba(0,0,0,0.2); display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:700; color: white; transition: background 0.5s, filter 0.5s;}
+.ar-model.is-dead {background: var(--muted); filter: grayscale(100%);}
+.dogam-grid {display: grid; grid-template-columns: 1fr 1fr; gap: 10px;}
+.dogam-item {border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; text-align: center;}
+.dogam-item .icon {font-size: 40px; line-height: 1; margin-bottom: 5px;}
+.dogam-item .name {font-weight: 600;}
+.dogam-item.locked {background: #f8f9fa; color: var(--muted);}
+.env-display {display: flex; justify-content: space-around; background: #f8f9fa; border-radius: 8px; padding: 10px; margin-bottom: 15px; border: 1px solid var(--border-color);}
+.env-item { text-align: center; }
+.env-item .label { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.env-item .value { font-size: 16px; font-weight: 600; }
+/* === 1. 신규: 조치 버튼 (Up/Down) === */
+.action-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 8px;
+}
+.interact-btn{
+    padding:10px 5px; border-radius:8px; border:1px solid #ced4da; background:#fff;
+    color:#333; font-size:14px; font-weight: 500; transition: all 0.2s;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+}
+.interact-btn:hover { background: #f1f3f5; }
+.interact-btn.activated {
+    background: var(--success); color: white; border-color: var(--success);
+}
+/* Up/Down 버튼 비활성화 시각 효과 */
+.interact-btn.disabled {
+    background: #e9ecef; color: #adb5bd; border-color: #dee2e6;
+}
+</style>
+</head>
+<body>
+<main class="app" role="application">
+<header>
+    <h1>ENTAR</h1>
+    <div class="muted">실시간 환경 및 세분화 조작 (v8)</div>
+</header>
+
+<section id="mainView" class="card visible">
+    <strong class="label" style="font-size: 16px;">인기 곤충 메뉴</strong>
+    <div class="insect-menu" id="insectSelectionList" style="margin-top:10px"></div>
+    <div class="row" style="margin-top: 15px;">
+        <button id="btnGoDogam" class="appbtn" style="background-color: var(--success);">📖 나의 곤충 도감</button>
+        <button id="btnResetGame" class="smallbtn" style="flex: 0.5;">초기화</button>
+    </div>
+</section>
+
+<section id="simView" class="card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <strong id="simTitle" style="font-size: 16px; color: var(--accent);">시뮬레이션: 곤충 이름</strong>
+        <button id="backFromSim" class="smallbtn">메인으로 (저장)</button>
+    </div>
+    
+    <div class="sim-stage" id="insectStage"></div>
+    
+    <div style="margin-bottom:12px">
+        <div class="label" style="font-size: 15px;">상태: <span id="currentStatus" style="color:var(--accent); font-weight:700;"></span> (Hour <span id="currentHour">0</span>)</div>
+    </div>
+    
+    <div class="env-display">
+        <div class="env-item">
+            <div class="label">날씨</div> <div class="value" id="weatherDisplay">맑음</div>
+        </div>
+        <div class="env-item">
+            <div class="label">온도</div> <div class="value" id="tempDisplay">25°C</div>
+        </div>
+        <div class="env-item">
+            <div class="label">습도</div> <div class="value" id="humidityDisplay">50%</div>
+        </div>
+    </div>
+
+    <div style="margin-bottom:10px">
+        <div class="label">건강 (Health)</div>
+        <div class="progress-bar"><div class="progress health" id="healthBar" style="width:100%"></div></div>
+    </div>
+    <div style="margin-bottom:10px">
+        <div class="label">포만도 (Satiety)</div>
+        <div class="progress-bar"><div class="progress satiety" id="satietyBar" style="width:100%"></div></div>
+    </div>
+    <div style="margin-bottom:15px">
+        <div class="label">친화도 (Affinity)</div>
+        <div class="progress-bar"><div class="progress affinity" id="affinityBar" style="width:50%"></div></div>
+    </div>
+    
+    <div style="margin-bottom:10px">
+        <div class="label" style="margin-bottom:5px">이번 4시간 조치 선택</div>
+        <button id="actionFeed" class="interact-btn" style="width: 100%; margin-bottom: 8px;">🍽️ 먹이 주기</button>
+        <div class="action-grid">
+            <button id="actionTempUp" class="interact-btn">🔥 온도 올리기</button>
+            <button id="actionTempDown" class="interact-btn">❄️ 온도 내리기</button>
+            <button id="actionWaterUp" class="interact-btn">💧 습도 올리기</button>
+            <button id="actionWaterDown" class="interact-btn">🌬️ 습도 내리기</button>
+        </div>
+    </div>
+    
+    <div class="row" style="margin-bottom:12px">
+        <button id="btnAdvanceTime" class="appbtn">4시간 보내기</button>
+        <button id="btnGoObserve" class="smallbtn">케이지 관찰</button>
+    </div>
+    <div id="simMessage" class="muted" style="font-size:12px; min-height: 2.5em; line-height: 1.4;"></div>
+</section>
+
+<section id="observeView" class="card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <strong>사육 케이지 관찰 (AR 뷰)</strong> <button id="backFromObserve" class="smallbtn">시뮬레이션으로</button>
+    </div>
+    <div class="ar-container">
+        <div class="ar-model" id="arModelPlaceholder"></div>
+        <div style="position:absolute; top:10px; color:#333; font-size:12px; padding: 5px; background: rgba(255,255,255,0.7); border-radius: 4px;">AR 시연 영역</div>
+    </div>
+    <div style="margin-top:15px">
+        <div class="label">관찰: <span id="observeInsectName"></span> (<span id="observeStage"></span> 단계)</div>
+        <div class="muted">친화도를 높여 곤충의 성장 속도를 높여 보세요.</div>
+    </div>
+    <button id="btnIncreaseAffinity" class="appbtn" style="width:100%; margin-top:10px; background-color: var(--success);">관찰하기 (친화도 +5)</button>
+</section>
+<section id="quizView" class="card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <strong>복습 퀴즈</strong> <button id="backFromQuiz" class="smallbtn">도감 확인</button>
+    </div>
+    <div id="quizQ" style="font-weight:700;margin-bottom:12px;font-size:15px"></div>
+    <div id="quizChoices" style="display:flex;flex-direction:column;gap:8px"></div>
+    <div id="quizResult" class="muted" style="margin-top:12px;font-weight:700"></div>
+</section>
+<section id="encyclopediaView" class="card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <strong class="label" style="font-size: 16px;">나의 곤충 도감</strong> <button id="backFromDogam" class="smallbtn">메인으로</button>
+    </div>
+    <div class="dogam-grid" id="dogamGrid"></div>
+    <div class="muted" style="margin-top:10px">사육에 성공한 곤충만 도감에 기록됩니다.</div>
+</section>
+
+<footer>캡스톤 시연용 오프라인 프로토타입 (v8 - ENTAR)</footer>
+</main>
+
+<script>
+// --- 아이콘 및 저장 키 (v8) ---
+const ICON_LOCK = '🔒';
+const ICON_CHECK = '✅';
+const ICON_BUG = '🦋';
+const ICON_BEETLE = '🪲';
+const SAVE_KEY_GAME = 'entar_gameState_v8'; // v8로 키 변경
+const SAVE_KEY_DATA = 'entar_insectData_v8';
+const TIME_BLOCK_HOURS = 4; // 시뮬레이션 기본 시간 단위 (4시간)
+const SATIETY_DECAY_PER_HOUR = 3; // 시간당 포만도 감소량
+
+// --- 데이터 구조 (기본값) (duration을 시간 단위로 변경) ---
+function getDefaultInsectData() {
+    return [
+        {
+            id: 'butterfly', name: '배추흰나비', unlocked: true, collected: false, icon: ICON_BUG,
+            stages: ['알', '유충', '번데기', '성충'], 
+            duration: [3*24, 10*24, 7*24, 7*24], // 일 -> 시간으로 환산
+            needs: { feed: true, water: false, temp: true, idealTemp: [20, 28], idealHumidity: [40, 70] },
+            quiz: [
+                {q: '배추흰나비의 유충이 주로 가해하는 작물은?', choices: ['벼과', '콩과', '십자화과'], answer: 2},
+            ]
+        },
+        {
+            id: 'beetle', name: '사슴벌레', unlocked: false, collected: false, icon: ICON_BEETLE,
+            stages: ['알', '유충', '번데기', '성충'], 
+            duration: [15*24, 60*24, 20*24, 90*24], // 일 -> 시간
+            needs: { feed: true, water: true, temp: true, idealTemp: [22, 26], idealHumidity: [60, 80] },
+            quiz: []
+        }
+    ];
+}
+
+// --- 게임 상태 (기본값) (v7 -> v8) ---
+let gameState = null;
+let insectsData = null;
+
+function resetGameState() {
+    return {
+        selectedInsectId: null,
+        hour: 0, // Day -> Hour
+        stageIndex: 0,
+        health: 100,
+        affinity: 50,
+        satiety: 100,
+        isCompleted: false,
+        quizIndex: 0,
+        // === 5. 변경: 조치 선택형 ===
+        actionsThisBlock: { feed: false, temp: 'none', humidity: 'none' }, // 'none', 'up', 'down'
+        environment: { weather: '맑음', temp: 25, humidity: 50 },
+        lastSaveTime: Date.now() // === 6. 신규: 실시간 연동용 타임스탬프 ===
+    };
+}
+
+// --- 저장 및 로드 (v8) ---
+function saveGame() {
+    gameState.lastSaveTime = Date.now(); // 저장 시점의 시간 기록
+    localStorage.setItem(SAVE_KEY_GAME, JSON.stringify(gameState));
+    localStorage.setItem(SAVE_KEY_DATA, JSON.stringify(insectsData));
+}
+
+function loadGame() {
+    const savedGame = localStorage.getItem(SAVE_KEY_GAME);
+    const savedData = localStorage.getItem(SAVE_KEY_DATA);
+    
+    if (savedData) {
+        insectsData = JSON.parse(savedData);
+    } else {
+        insectsData = getDefaultInsectData();
+    }
+    
+    if (savedGame) {
+        gameState = JSON.parse(savedGame);
+        if (gameState.selectedInsectId && !gameState.isCompleted) {
+            
+            // === 7. 신규: 오프라인 시간 경과 처리 ===
+            const timeDiffMs = Date.now() - gameState.lastSaveTime;
+            const hoursPassedOffline = Math.floor(timeDiffMs / (1000 * 60 * 60));
+            
+            if (hoursPassedOffline > 0) {
+                applyOfflineDecay(hoursPassedOffline);
+                alert(`접속하지 않은 ${hoursPassedOffline}시간 동안 곤충의 상태가 변화했습니다!`);
+            }
+            
+            updateSimView();
+            updateActionButtons();
+            showView('sim');
+            return;
+        }
+    }
+    
+    gameState = resetGameState();
+    renderInsectSelectionList();
+    showView('main');
+}
+
+// === 8. 신규: 오프라인 상태 감소 로직 ===
+function applyOfflineDecay(hours) {
+    let healthDecay = 0;
+    for (let i = 0; i < hours; i++) {
+        if (gameState.isCompleted) break;
+        
+        gameState.satiety = Math.max(0, gameState.satiety - SATIETY_DECAY_PER_HOUR);
+        if (gameState.satiety <= 0) {
+            healthDecay += 2; // 시간당 2씩 건강 감소
+        }
+    }
+    gameState.health = Math.max(0, gameState.health - healthDecay);
+    if (gameState.health <= 0) {
+        gameState.isCompleted = true; // 오프라인 중 폐사
+    }
+    // 시간(Hour)은 '4시간 보내기' 버튼으로만 증가시킴 (오프라인 경과로 성장하진 않음)
+    saveGame(); // 변경된 상태 저장
+}
+
+// 초기화 버튼 (v7과 동일)
+document.getElementById('btnResetGame').addEventListener('click', () => {
+    if (confirm('정말 모든 사육 기록과 도감을 초기화하시겠습니까?')) {
+        localStorage.removeItem(SAVE_KEY_GAME);
+        localStorage.removeItem(SAVE_KEY_DATA);
+        loadGame();
+    }
+});
+
+
+// --- DOM 요소 (v7 -> v8) ---
+const views = {
+    main: document.getElementById('mainView'),
+    sim: document.getElementById('simView'),
+    observe: document.getElementById('observeView'),
+    quiz: document.getElementById('quizView'),
+    encyclopedia: document.getElementById('encyclopediaView')
+};
+const simTitle = document.getElementById('simTitle');
+const currentHour = document.getElementById('currentHour'); // Day -> Hour
+const healthBar = document.getElementById('healthBar');
+const affinityBar = document.getElementById('affinityBar');
+const satietyBar = document.getElementById('satietyBar');
+const simMessage = document.getElementById('simMessage');
+// 5개 조치 버튼
+const actionFeedBtn = document.getElementById('actionFeed');
+const actionWaterUpBtn = document.getElementById('actionWaterUp');
+const actionWaterDownBtn = document.getElementById('actionWaterDown');
+const actionTempUpBtn = document.getElementById('actionTempUp');
+const actionTempDownBtn = document.getElementById('actionTempDown');
+// 환경 UI
+const weatherDisplay = document.getElementById('weatherDisplay');
+const tempDisplay = document.getElementById('tempDisplay');
+const humidityDisplay = document.getElementById('humidityDisplay');
+const insectStage = document.getElementById('insectStage');
+const arModelPlaceholder = document.getElementById('arModelPlaceholder');
+
+// --- 이벤트 리스너 (v8) ---
+// === 9. 변경: 조치 선택 (토글 방식) ===
+actionFeedBtn.addEventListener('click', () => { 
+    gameState.actionsThisBlock.feed = !gameState.actionsThisBlock.feed;
+    updateActionButtons();
+});
+actionTempUpBtn.addEventListener('click', () => { 
+    gameState.actionsThisBlock.temp = (gameState.actionsThisBlock.temp === 'up') ? 'none' : 'up';
+    updateActionButtons();
+});
+actionTempDownBtn.addEventListener('click', () => { 
+    gameState.actionsThisBlock.temp = (gameState.actionsThisBlock.temp === 'down') ? 'none' : 'down';
+    updateActionButtons();
+});
+actionWaterUpBtn.addEventListener('click', () => { 
+    gameState.actionsThisBlock.humidity = (gameState.actionsThisBlock.humidity === 'up') ? 'none' : 'up';
+    updateActionButtons();
+});
+actionWaterDownBtn.addEventListener('click', () => { 
+    gameState.actionsThisBlock.humidity = (gameState.actionsThisBlock.humidity === 'down') ? 'none' : 'down';
+    updateActionButtons();
+});
+
+
+function updateActionButtons() {
+    const actions = gameState.actionsThisBlock;
+    
+    // 먹이
+    actionFeedBtn.classList.toggle('activated', actions.feed);
+    
+    // 온도
+    actionTempUpBtn.classList.toggle('activated', actions.temp === 'up');
+    actionTempDownBtn.classList.toggle('activated', actions.temp === 'down');
+    actionTempUpBtn.classList.toggle('disabled', actions.temp === 'down');
+    actionTempDownBtn.classList.toggle('disabled', actions.temp === 'up');
+    
+    // 습도
+    actionWaterUpBtn.classList.toggle('activated', actions.humidity === 'up');
+    actionWaterDownBtn.classList.toggle('activated', actions.humidity === 'down');
+    actionWaterUpBtn.classList.toggle('disabled', actions.humidity === 'down');
+    actionWaterDownBtn.classList.toggle('disabled', actions.humidity === 'up');
+}
+
+// (뷰 전환 v7과 동일)
+function showView(view) {
+    Object.values(views).forEach(v => v.classList.remove('visible', 'hidden'));
+    Object.values(views).forEach(v => v.classList.add('hidden'));
+    views[view].classList.remove('hidden');
+    setTimeout(() => views[view].classList.add('visible'), 50);
+}
+
+// (곤충 선택/초기화 v7과 동일)
+function renderInsectSelectionList() {
+    const list = document.getElementById('insectSelectionList');
+    list.innerHTML = '';
+    insectsData.forEach(insect => {
+        const btn = document.createElement('button');
+        btn.className = 'appbtn';
+        if (insect.unlocked) {
+            btn.classList.add('unlocked');
+            btn.innerHTML = `<span>${insect.name}</span> <span class="lock-icon">${ICON_CHECK}</span>`;
+            btn.addEventListener('click', () => initializeSimulation(insect.id));
+        } else {
+            btn.classList.add('locked');
+            btn.innerHTML = `<span>${insect.name} (잠금)</span> <span class="lock-icon">${ICON_LOCK}</span>`;
+            btn.disabled = true;
+        }
+        list.appendChild(btn);
+    });
+}
+function initializeSimulation(insectId) {
+    const insect = insectsData.find(i => i.id === insectId);
+    if (!insect || !insect.unlocked) return;
+    gameState = resetGameState();
+    gameState.selectedInsectId = insect.id;
+    updateSimView();
+    updateActionButtons();
+    simMessage.textContent = `${insect.name}의 사육을 시작합니다. 이번 ${TIME_BLOCK_HOURS}시간 동안의 조치를 선택하세요.`;
+    showView('sim');
+}
+
+// --- 2. 시뮬레이션 상태 업데이트 (v8) ---
+function updateSimView() {
+    const insect = insectsData.find(i => i.id === gameState.selectedInsectId);
+    if (!insect) return;
+    
+    // UI 업데이트
+    simTitle.textContent = `사육: ${insect.name}`;
+    currentHour.textContent = gameState.hour; // Day -> Hour
+    healthBar.style.width = `${gameState.health}%`;
+    affinityBar.style.width = `${gameState.affinity}%`;
+    satietyBar.style.width = `${gameState.satiety}%`;
+    weatherDisplay.textContent = gameState.environment.weather;
+    tempDisplay.textContent = `${gameState.environment.temp}°C`;
+    humidityDisplay.textContent = `${gameState.environment.humidity}%`;
+    
+    // (v7과 동일)
+    const currentStageName = insect.stages[gameState.stageIndex];
+    document.getElementById('currentStatus').textContent = currentStageName;
+    document.getElementById('insectStage').textContent = currentStageName;
+    arModelPlaceholder.textContent = currentStageName;
+    document.getElementById('observeInsectName').textContent = insect.name;
+    document.getElementById('observeStage').textContent = currentStageName;
+
+    // 사망 효과
+    if (gameState.health <= 0) {
+        insectStage.classList.add('is-dead');
+        arModelPlaceholder.classList.add('is-dead');
+        insectStage.textContent = "폐사 😭";
+    } else {
+        insectStage.classList.remove('is-dead');
+        arModelPlaceholder.classList.remove('is-dead');
+        arModelPlaceholder.style.backgroundColor = (currentStageName === '유충') ? 'var(--success)' : (currentStageName === '번데기') ? 'var(--warn)' : 'var(--accent)';
+    }
+
+    // 완료 로직
+    if (gameState.isCompleted) {
+        document.getElementById('btnGoObserve').disabled = true;
+        document.getElementById('btnAdvanceTime').disabled = true; // 이름 변경
+        // 5개 조치 버튼 비활성화
+        [actionFeedBtn, actionWaterUpBtn, actionWaterDownBtn, actionTempUpBtn, actionTempDownBtn].forEach(btn => btn.disabled = true);
+        
+        if (gameState.health <= 0) {
+            simMessage.textContent = `😭😭 ${insect.name}이(가) 폐사했습니다. 메인으로 돌아가세요.`;
+            // '4시간 보내기' 버튼을 '메인으로' 버튼으로 변경
+            document.getElementById('btnAdvanceTime').textContent = '메인으로';
+            document.getElementById('btnAdvanceTime').onclick = () => { backToMain(); };
+            document.getElementById('btnAdvanceTime').disabled = false;
+        } else {
+            simMessage.textContent = `🎉 ${insect.name}의 생애가 끝났습니다! 복습 퀴즈로 이동하세요.`;
+            document.getElementById('btnAdvanceTime').textContent = '복습 퀴즈로';
+            document.getElementById('btnAdvanceTime').onclick = () => { loadQuiz(0); showView('quiz'); };
+            document.getElementById('btnAdvanceTime').disabled = false;
+        }
+    } else {
+        // 진행 중
+        document.getElementById('btnGoObserve').disabled = false;
+        document.getElementById('btnAdvanceTime').textContent = `${TIME_BLOCK_HOURS}시간 보내기`; // 이름 변경
+        document.getElementById('btnAdvanceTime').onclick = advanceTime;
+        document.getElementById('btnAdvanceTime').disabled = false;
+        [actionFeedBtn, actionWaterUpBtn, actionWaterDownBtn, actionTempUpBtn, actionTempDownBtn].forEach(btn => btn.disabled = false);
+    }
+}
+
+
+// --- 3. 사육 시뮬레이션 (시간 보내기) - 핵심 변경 로직 (v8) ---
+document.getElementById('btnAdvanceTime').addEventListener('click', advanceTime);
+
+function advanceTime() {
+    if (gameState.isCompleted) return;
+    
+    const insect = insectsData.find(i => i.id === gameState.selectedInsectId);
+    const actions = gameState.actionsThisBlock;
+    const env = gameState.environment;
+    const needs = insect.needs;
+    
+    let healthChange = 0;
+    let messageList = [];
+
+    // === A. 환경 시뮬레이션 (v7과 동일) ===
+    const weatherRoll = Math.random();
+    if (weatherRoll < 0.2) { env.weather = '비'; env.humidity += 20; env.temp -= 2; }
+    else if (weatherRoll > 0.8) { env.weather = '햇빛쨍쨍'; env.humidity -= 15; env.temp += 3; }
+    else { env.weather = '맑음'; }
+    env.temp += Math.floor(Math.random() * 5) - 2;
+    env.humidity += Math.floor(Math.random() * 11) - 5;
+    env.temp = Math.max(10, Math.min(40, env.temp));
+    env.humidity = Math.max(20, Math.min(90, env.humidity));
+
+    // === B. 포만도/건강 자연 감소 (v7) ===
+    // 4시간 기준
+    gameState.satiety = Math.max(0, gameState.satiety - (SATIETY_DECAY_PER_HOUR * TIME_BLOCK_HOURS)); 
+    if (gameState.satiety <= 0) {
+        healthChange -= 10; // 굶으면 건강 감소
+        messageList.push("❌ 배고픔!");
+    }
+
+    // === C. 조치에 따른 상태 변화 (v8 로직) ===
+    // 1. 먹이
+    if (actions.feed) {
+        gameState.satiety = Math.min(100, gameState.satiety + 40); // 40 회복
+        messageList.push("🍽️ 먹이.");
+    }
+
+    // 2. 온도 조절
+    if (needs.temp) {
+        if (env.temp < needs.idealTemp[0]) { // 추울 때
+            if (actions.temp === 'up') { healthChange += 5; messageList.push("🔥 온도 조절 성공."); }
+            else if (actions.temp === 'down') { healthChange -= 15; messageList.push("🥶 온도 조절 실패!"); }
+            else { healthChange -= 5; messageList.push("🔥 추움!"); }
+        } else if (env.temp > needs.idealTemp[1]) { // 더울 때
+            if (actions.temp === 'down') { healthChange += 5; messageList.push("❄️ 온도 조절 성공."); }
+            else if (actions.temp === 'up') { healthChange -= 15; messageList.push("🥵 온도 조절 실패!"); }
+            else { healthChange -= 5; messageList.push("🔥 더움!"); }
+        } else { // 적정 온도일 때
+            if (actions.temp !== 'none') { healthChange -= 2; messageList.push("🤔 불필요한 조치."); }
+        }
+    }
+    
+    // 3. 습도 조절 (온도와 동일한 로직)
+    if (needs.water) {
+        if (env.humidity < needs.idealHumidity[0]) { // 건조할 때
+            if (actions.humidity === 'up') { healthChange += 3; messageList.push("💧 습도 조절 성공."); }
+            else if (actions.humidity === 'down') { healthChange -= 10; messageList.push("🏜️ 습도 조절 실패!"); }
+            else { healthChange -= 3; messageList.push("💧 건조함!"); }
+        } else if (env.humidity > needs.idealHumidity[1]) { // 과습일 때
+            if (actions.humidity === 'down') { healthChange += 3; messageList.push("🌬️ 습도 조절 성공."); }
+            else if (actions.humidity === 'up') { healthChange -= 10; messageList.push("🌧️ 습도 조절 실패!"); }
+            else { healthChange -= 3; messageList.push("💧 과습!"); }
+        }
+    }
+    
+    // 친화도 보너스
+    healthChange += Math.floor(gameState.affinity / 25); // 4시간 단위이므로 보너스 감소
+
+    // D. 상태 업데이트
+    gameState.health = Math.max(0, Math.min(100, gameState.health + healthChange));
+    gameState.hour += TIME_BLOCK_HOURS; // 4시간 경과
+    
+    // E. 메시지 출력
+    simMessage.textContent = `Hour ${gameState.hour}: (건강 ${healthChange >= 0 ? '+' : ''}${healthChange}) ${messageList.length > 0 ? messageList.join(' ') : '안정적.'}`;
+
+    // F. 다음 단계 체크 및 완료 로직
+    const totalDuration = insect.duration.reduce((a, b) => a + b, 0);
+    if (gameState.health <= 0) {
+        gameState.isCompleted = true; // 사망
+    } else if (gameState.hour >= totalDuration) {
+        gameState.isCompleted = true; // 성공
+        insect.collected = true; // 도감에 추가
+    } else {
+        // 단계 진행 (시간 기준)
+        let cumulativeHours = 0, nextStageIndex = 0;
+        for (let i = 0; i < insect.duration.length; i++) {
+            cumulativeHours += insect.duration[i];
+            if (gameState.hour < cumulativeHours) {
+                nextStageIndex = i; break;
+            }
+        }
+        gameState.stageIndex = nextStageIndex;
+    }
+    
+    // G. 초기화 및 저장
+    gameState.actionsThisBlock = { feed: false, temp: 'none', humidity: 'none' };
+    updateActionButtons();
+    updateSimView();
+    saveGame();
+}
+
+
+// --- 4. 관찰 및 AR (v7과 동일) ---
+document.getElementById('btnGoObserve').addEventListener('click', () => showView('observe'));
+document.getElementById('backFromObserve').addEventListener('click', () => showView('sim'));
+document.getElementById('btnIncreaseAffinity').addEventListener('click', () => {
+    if (gameState.isCompleted) return;
+    const increase = 5 + Math.floor(Math.random() * 5);
+    gameState.affinity = Math.min(100, gameState.affinity + increase);
+    updateSimView();
+    saveGame();
+    showView('sim');
+    simMessage.textContent = `✨ 관찰 성공! 친화도가 ${increase} 증가했습니다.`;
+});
+
+
+// --- 5. 퀴즈 기능 (v7과 동일) ---
+document.getElementById('backFromQuiz').addEventListener('click', () => {
+    renderEncyclopedia(); showView('encyclopedia');
+});
+function loadQuiz(index) {
+    const insect = insectsData.find(i => i.id === gameState.selectedInsectId);
+    const quizData = insect.quiz;
+    const choicesDiv = document.getElementById('quizChoices');
+    const resultDiv = document.getElementById('quizResult');
+    resultDiv.textContent = ''; choicesDiv.innerHTML = '';
+    gameState.quizIndex = index;
+    if (!quizData || quizData.length === 0) {
+        document.getElementById('quizQ').textContent = "✅ 복습 퀴즈가 없습니다.";
+        setTimeout(() => { renderEncyclopedia(); showView('encyclopedia'); }, 1500);
+        return;
+    }
+    if (index >= quizData.length) {
+        document.getElementById('quizQ').textContent = "✅ 복습 완료! 도감을 확인하세요.";
+        setTimeout(() => { renderEncyclopedia(); showView('encyclopedia'); }, 1500);
+        return;
+    }
+    const q = quizData[index];
+    document.getElementById('quizQ').textContent = `Q${index + 1}. ${q.q}`;
+    q.choices.forEach((c, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'smallbtn'; btn.textContent = c;
+        btn.addEventListener('click', () => checkQuizAnswer(i, q.answer, choicesDiv, resultDiv));
+        choicesDiv.appendChild(btn);
+    });
+}
+function checkQuizAnswer(selectedIndex, correctAnswer, choicesDiv, resultDiv) {
+    Array.from(choicesDiv.children).forEach(b => b.disabled = true);
+    const isCorrect = selectedIndex === correctAnswer;
+    if (isCorrect) {
+        choicesDiv.children[selectedIndex].style.borderColor = 'var(--success)';
+        resultDiv.textContent = '🎉 정답입니다!';
+    } else {
+        choicesDiv.children[selectedIndex].style.borderColor = 'var(--danger)';
+        choicesDiv.children[correctAnswer].style.borderColor = 'var(--success)';
+        resultDiv.textContent = '❌ 오답입니다.';
+    }
+    setTimeout(() => { loadQuiz(gameState.quizIndex + 1); }, 1200);
+}
+
+// --- 6. 도감 기능 (v7과 동일) ---
+document.getElementById('btnGoDogam').addEventListener('click', () => {
+    renderEncyclopedia(); showView('encyclopedia');
+});
+document.getElementById('backFromDogam').addEventListener('click', () => {
+    renderInsectSelectionList(); showView('main');
+});
+function renderEncyclopedia() {
+    const grid = document.getElementById('dogamGrid');
+    grid.innerHTML = '';
+    insectsData.forEach(insect => {
+        const item = document.createElement('div');
+        item.className = 'dogam-item';
+        if (insect.collected) {
+            item.innerHTML = `<div class="icon">${insect.icon}</div><div class="name">${insect.name}</div><div class="muted">수집 완료</div>`;
+        } else {
+            item.classList.add('locked');
+            item.innerHTML = `<div class="icon">❓</div><div class="name">???</div><div class="muted">미발견</div>`;
+        }
+        grid.appendChild(item);
+    });
+}
+
+// --- 7. 메인 화면 이동 (v7과 동일) ---
+function backToMain() {
+    saveGame();
+    renderInsectSelectionList();
+    showView('main');
+}
+document.getElementById('backFromSim').addEventListener('click', () => {
+    backToMain();
+});
+
+// --- 앱 시작 ---
+document.addEventListener('DOMContentLoaded', loadGame);
+
+</script>
+</body>
+</html>
